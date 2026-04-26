@@ -28,7 +28,12 @@ class ApiService {
       if (response.statusCode == 200) {
         return json.decode(response.body);
       }
-      throw Exception('Error al consultar estado');
+      final body = response.body.isNotEmpty ? json.decode(response.body) : null;
+      final message = body is Map<String, dynamic> ? body['message'] : null;
+      throw Exception(
+        'Error al consultar estado (HTTP ${response.statusCode})'
+        '${message != null ? ': $message' : ''}',
+      );
     } catch (e) {
       rethrow;
     }
@@ -67,6 +72,88 @@ class ApiService {
       }
     } catch (e) {
       print('Error en ApiService: $e');
+      rethrow;
+    }
+  }
+
+  Future<List<Album>> fetchRecentPlayedAlbums({
+    required String developerToken,
+    required String userToken,
+  }) async {
+    return _fetchPersonalAlbums(
+      endpoint: '/me/recent/played/albums',
+      developerToken: developerToken,
+      userToken: userToken,
+    );
+  }
+
+  Future<List<Album>> fetchLibraryAlbums({
+    required String developerToken,
+    required String userToken,
+  }) async {
+    return _fetchPersonalAlbums(
+      endpoint: '/me/library/albums',
+      developerToken: developerToken,
+      userToken: userToken,
+    );
+  }
+
+  Future<List<Album>> _fetchPersonalAlbums({
+    required String endpoint,
+    required String developerToken,
+    required String userToken,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl$endpoint'),
+        headers: {
+          'x-developer-token': developerToken,
+          'x-user-token': userToken,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> body = json.decode(response.body);
+        final List<dynamic> data = body['data'] ?? [];
+
+        return data
+            .map(
+              (item) => Album(
+                id: item['id'] ?? '',
+                title: item['title'] ?? 'Album',
+                artist: item['artist'] ?? 'Artista desconocido',
+                imageUrl: item['imageUrl'],
+                previewUrl: item['previewUrl'],
+              ),
+            )
+            .toList();
+      }
+      String errorMessage = 'Error al cargar datos personales de Apple Music';
+      try {
+        final body = json.decode(response.body);
+        if (body is Map<String, dynamic> && body['message'] is String) {
+          errorMessage = body['message'] as String;
+        }
+        final detail = body['detail'];
+        if (detail is Map<String, dynamic> &&
+            detail['errors'] is List &&
+            (detail['errors'] as List).isNotEmpty) {
+          final firstError = (detail['errors'] as List).first;
+          if (firstError is Map<String, dynamic>) {
+            final title = firstError['title'];
+            final code = firstError['code'];
+            errorMessage =
+                'Apple Music respondió ${response.statusCode}'
+                '${code != null ? ' ($code)' : ''}'
+                '${title != null ? ': $title' : ''}';
+          }
+        }
+      } catch (_) {
+        // Ignore JSON parse errors and keep default message.
+      }
+      throw Exception(errorMessage);
+    } catch (e) {
+      print('Error en _fetchPersonalAlbums: $e');
       rethrow;
     }
   }

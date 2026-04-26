@@ -43,11 +43,58 @@ class _MainScreenState extends State<MainScreen> {
       
       if (userToken != null) {
         await _player.init(devToken, userToken);
+        await provider.loadPersonalLibrary(
+          developerToken: devToken,
+          userToken: userToken,
+        );
         print('✅ Apple WebView Player listo');
       }
     } catch (e) {
       print('❌ Error inicializando Apple Player: $e');
     }
+  }
+
+  Widget _buildHomeContent() {
+    return Consumer<MusicProvider>(
+      builder: (context, provider, _) {
+        if (provider.isLoadingPersonal) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (provider.personalError != null) {
+          return Center(
+            child: Text(
+              'No se pudieron cargar tus datos personales.\n${provider.personalError}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          );
+        }
+
+        return Column(
+          children: [
+            Expanded(
+              child: ContentGrid(
+                key: const ValueKey('recent-played-grid'),
+                title: 'Recientes',
+                subtitle: 'Tus álbumes reproducidos recientemente',
+                albums: provider.recentPlayedAlbums,
+                emptyMessage: 'Aún no hay álbumes recientes',
+              ),
+            ),
+            Expanded(
+              child: ContentGrid(
+                key: const ValueKey('library-grid'),
+                title: 'Biblioteca',
+                subtitle: 'Álbumes de tu biblioteca de Apple Music',
+                albums: provider.libraryAlbums,
+                emptyMessage: 'Tu biblioteca no tiene álbumes todavía',
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -78,11 +125,13 @@ class _MainScreenState extends State<MainScreen> {
                     Expanded(
                       child: _selectedMenuIndex == 1
                           ? const SearchScreen()
-                          : ContentGrid(
-                              key: ValueKey(_selectedMenuIndex),
-                              title: _sectionData[_selectedMenuIndex]['title']!,
-                              subtitle: _sectionData[_selectedMenuIndex]['subtitle']!,
-                            ),
+                          : _selectedMenuIndex == 0
+                              ? _buildHomeContent()
+                              : ContentGrid(
+                                  key: ValueKey(_selectedMenuIndex),
+                                  title: _sectionData[_selectedMenuIndex]['title']!,
+                                  subtitle: _sectionData[_selectedMenuIndex]['subtitle']!,
+                                ),
                     ),
                   ],
                 ),

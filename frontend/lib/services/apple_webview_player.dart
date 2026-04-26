@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:js' as js;
 import 'package:flutter/foundation.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class AppleWebViewPlayer {
@@ -24,6 +25,11 @@ class AppleWebViewPlayer {
             print('Mensaje desde MusicKit: $data');
           },
         );
+
+      final platformController = controller!.platform;
+      if (platformController is AndroidWebViewController) {
+        platformController.setMediaPlaybackRequiresUserGesture(false);
+      }
     }
   }
 
@@ -48,31 +54,50 @@ class AppleWebViewPlayer {
       </head>
       <body>
         <script>
+          let playerReady = false;
+
+          async function initPlayer(devToken, usrToken) {
+            if (!devToken || !usrToken) {
+              console.error('Faltan tokens para iniciar MusicKit');
+              return;
+            }
+
+            await MusicKit.configure({
+              developerToken: devToken,
+              musicUserToken: usrToken,
+              app: { name: 'Apple Music TV', build: '1.0.0' }
+            });
+
+            const music = MusicKit.getInstance();
+            // Evita prompts de login en TV/webview reutilizando el token del QR.
+            if (usrToken) {
+              music.musicUserToken = usrToken;
+            }
+
+            music.addEventListener(MusicKit.Events.playbackStateDidChange, (event) => {
+              FlutterAudioChannel.postMessage(JSON.stringify({
+                type: 'state',
+                value: event.state
+              }));
+            });
+
+            playerReady = true;
+            console.log('MusicKit Player inicializado');
+          }
+
           document.addEventListener('musickitloaded', async () => {
             try {
-              await MusicKit.configure({
-                developerToken: '$devToken',
-                app: { name: 'Apple Music TV', build: '1.0.0' }
-              });
-              
-              const music = MusicKit.getInstance();
-              music.unauthorize();
-              await music.authorize('$userToken');
-              
-              music.addEventListener(MusicKit.Events.playbackStateDidChange, (event) => {
-                FlutterAudioChannel.postMessage(JSON.stringify({
-                  type: 'state',
-                  value: event.state
-                }));
-              });
-
-              console.log('MusicKit Player inicializado');
+              await initPlayer('$devToken', '$userToken');
             } catch (err) {
               console.error('Error init MusicKit:', err);
             }
           });
 
           async function playTrack(id) {
+            if (!playerReady) {
+              console.warn('Player aún no inicializado; se ignora playTrack');
+              return;
+            }
             const music = MusicKit.getInstance();
             await music.setQueue({ song: id });
             await music.play();

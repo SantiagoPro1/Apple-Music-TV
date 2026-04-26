@@ -47,10 +47,15 @@
     window.initAppleMusic = async (devToken, userToken) => {
       await MusicKit.configure({
         developerToken: devToken,
+        musicUserToken: userToken,
         app: { name: 'Apple Music TV', build: '1.0.0' }
       });
       const music = MusicKit.getInstance();
-      await music.authorize(userToken);
+
+      // Reutilizamos el token obtenido por QR para evitar pedir login otra vez.
+      if (userToken) {
+        music.musicUserToken = userToken;
+      }
       console.log('✅ MusicKit Web Engine Listo');
     };
 

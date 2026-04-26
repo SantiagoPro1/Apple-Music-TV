@@ -18,6 +18,8 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _sessionId;
   Timer? _pollingTimer;
   final ApiService _apiService = ApiService();
+  bool _isRetryingSession = false;
+  String? _statusMessage;
 
   @override
   void initState() {
@@ -28,14 +30,22 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _startAuthFlow() async {
     try {
       final id = await _apiService.requestSession();
-      setState(() => _sessionId = id);
+      setState(() {
+        _sessionId = id;
+        _statusMessage = null;
+      });
       _startPolling(id);
     } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'No se pudo iniciar la autenticación. Reintentando...';
+      });
       print('Error iniciando auth: $e');
     }
   }
 
   void _startPolling(String uuid) {
+    _pollingTimer?.cancel();
     _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
       try {
         final result = await _apiService.checkSessionStatus(uuid);
@@ -50,6 +60,22 @@ class _LoginScreenState extends State<LoginScreen> {
           }
         }
       } catch (e) {
+        // Si la sesión expiró/no existe, creamos otra automáticamente.
+        if (!_isRetryingSession &&
+            (e.toString().contains('HTTP 404') ||
+                e.toString().contains('Sesión no encontrada'))) {
+          _isRetryingSession = true;
+          timer.cancel();
+          if (mounted) {
+            setState(() {
+              _sessionId = null;
+              _statusMessage = 'Tu sesión expiró. Generando un nuevo QR...';
+            });
+          }
+          await _startAuthFlow();
+          _isRetryingSession = false;
+          return;
+        }
         print('Error en polling: $e');
       }
     });
@@ -97,9 +123,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 40),
-                  const Text(
-                    'Esperando autorización...',
-                    style: TextStyle(color: AppTheme.accent, fontSize: 18),
+                  Text(
+                    _statusMessage ?? 'Esperando autorización...',
+                    style: const TextStyle(color: AppTheme.accent, fontSize: 18),
                   ),
                 ],
               ),
